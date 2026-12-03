@@ -6,7 +6,7 @@ build/
 dist/
 .env
 runs/
-data/
+/data/
 datasets/
 checkpoints/
 *.pt
