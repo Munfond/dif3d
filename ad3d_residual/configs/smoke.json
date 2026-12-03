@@ -1,0 +1,14 @@
+{
+  "grid_size": 16,
+  "shots": [1],
+  "width": 8,
+  "diffusion_steps": 16,
+  "sampling_steps": 4,
+  "residual_scale": 0.10,
+  "mask_threshold": 0.008,
+  "batch_size": 2,
+  "learning_rate": 0.0003,
+  "train_episodes": 4,
+  "val_episodes": 2,
+  "epochs": 1
+}

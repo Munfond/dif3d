@@ -14,6 +14,10 @@ torch = ["torch>=2.3"]
 
 [project.scripts]
 ad3d = "ad3d.cli:main"
+ad3d-residual = "ad3d_residual.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["ad3d*"]
+
+[tool.setuptools.package-data]
+ad3d_residual = ["configs/*.json"]

@@ -60,6 +60,7 @@ def _parse() -> argparse.Namespace:
         command.add_argument("--workers", type=int, default=4)
         command.add_argument("--voxel-size", type=float, default=0.03)
     train.add_argument("--generator", choices=("dent", "norm-as"), default="dent")
+    train.add_argument("--bank-manifest", type=Path, help="Read paired examples from an offline AD3D detector bank")
     train.add_argument("--epochs", type=int, default=1000)
     train.add_argument("--batch", type=int, default=32)
     train.add_argument("--data-repeat", type=int, default=100)
@@ -83,20 +84,29 @@ def run(args) -> None:
         raise ValueError(f"Unknown category {args.category}. Found {', '.join(layout.categories)}")
     if "," in args.gpu_id or args.workers < 0 or args.voxel_size <= 0:
         raise ValueError("Use one GPU per run, nonnegative workers and a positive voxel size")
+    bank = getattr(args, "bank_manifest", None)
+    paired_paths = None
     if training:
-        suffix = ".obj" if dataset == "AnomalyShapeNet" else ".ply"
-        templates = [
-            p for p in (layout.mesh_root / args.category).glob(f"*{suffix}")
-            if "template" in p.stem and p.is_file()
-        ]
-        if not templates:
-            raise ValueError(
-                f"PO3AD train uses *template*{suffix} in {layout.mesh_root / args.category}. "
-                "Provide --mesh-root or use ad3d train-benchmark with point-cloud train files."
-            )
+        if bank:
+            from ad3d_residual.evaluation.po3ad import bank_paths
+
+            paired_paths = bank_paths(bank, args.category)
+            n_train = len(paired_paths)
+        else:
+            suffix = ".obj" if dataset == "AnomalyShapeNet" else ".ply"
+            templates = [
+                p for p in (layout.mesh_root / args.category).glob(f"*{suffix}")
+                if "template" in p.stem and p.is_file()
+            ]
+            if not templates:
+                raise ValueError(
+                    f"PO3AD train uses *template*{suffix} in {layout.mesh_root / args.category}. "
+                    "Provide --mesh-root or use --bank-manifest for paired AD3D points."
+                )
+            n_train = len(templates)
         if min(args.epochs, args.data_repeat, args.batch, args.save_every) < 1 or args.seed < 0 or args.lr <= 0:
             raise ValueError("Invalid training configuration")
-        if len(templates) * args.data_repeat < args.batch:
+        if n_train * args.data_repeat < args.batch:
             raise ValueError("PO3AD drops partial train batches. Lower --batch or raise --data-repeat.")
     else:
         cases = layout.test_cases(args.category)
@@ -114,7 +124,7 @@ def run(args) -> None:
 
     output = args.out.expanduser().resolve()
     work = output / "po3ad-work"
-    _workspace(layout, work, train=training)
+    _workspace(layout, work, train=training and not bank)
     arguments = ["--dataset", dataset, "--category", args.category, "--gpu_id", args.gpu_id,
                  "--num_works", str(args.workers), "--voxel_size", str(args.voxel_size)]
     if training:
@@ -125,11 +135,13 @@ def run(args) -> None:
             "--manual_seed", str(args.seed), "--lr", str(args.lr), "--save_freq", str(args.save_every),
         ])
         metadata = {
-            "dataset": dataset, "category": args.category, "generator": args.generator,
+            "dataset": dataset, "category": args.category, "generator": "bank" if bank else args.generator,
             "point_root": str(layout.point_root), "mesh_root": str(layout.mesh_root),
             "repository": str(repo), "entry_sha256": digest(entry), "loader_sha256": digest(loader),
             "arguments": arguments,
         }
+        if bank:
+            metadata["bank_sha256"] = digest(bank)
         manifest = output / "po3ad_run.json"
         if manifest.exists() and load_json(manifest) != metadata:
             raise ValueError("Training parameters differ from the previous run in --out. Choose a separate --out.")
@@ -151,11 +163,16 @@ def run(args) -> None:
     sys.modules["datasets"] = package
     if spec.loader is not None:
         spec.loader.exec_module(package)
-    if training and args.generator == "dent":
+    if training and (paired_paths or args.generator == "dent"):
         module = importlib.import_module(f"datasets.{dataset}.dataset_preprocess")
-        if not callable(getattr(module.Dataset, "generate_pseudo_anomaly", None)):
+        if paired_paths:
+            from ad3d_residual.evaluation.po3ad import attach_bank
+
+            attach_bank(module, paired_paths)
+        elif not callable(getattr(module.Dataset, "generate_pseudo_anomaly", None)):
             raise ValueError("This PO3AD checkout does not expose the verified generator hook")
-        module.Dataset.generate_pseudo_anomaly = _generate_dent
+        else:
+            module.Dataset.generate_pseudo_anomaly = _generate_dent
     sys.argv = [str(entry), *arguments]
     runpy.run_path(str(entry), run_name="__main__")
 
