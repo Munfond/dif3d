@@ -1,5 +1,7 @@
 # AD3D — Train trên Anomaly-ShapeNet và Real3D-AD
 
+Bộ sinh residual diffusion của đề xuất few-shot nằm trong [ad3d_residual](ad3d_residual/README.md). Pipeline đó học phần sai khác signed depth so với preset từ một tập tham chiếu và xuất cặp điểm cho detector.
+
 Bản này dùng dataset đã giải nén trên máy lab. Nó cung cấp point-graph PyTorch hai head mask/offset, baseline GBDT chạy CPU và launcher cho trainer PO3AD gốc. Bộ sinh dùng bề mặt sạch của split train để tạo cặp trước–sau và mask vết lõm.
 
 ## 1. Cài đặt
